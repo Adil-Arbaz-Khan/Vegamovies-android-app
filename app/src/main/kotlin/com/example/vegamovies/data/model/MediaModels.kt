@@ -1,6 +1,7 @@
 package com.example.vegamovies.data.model
 
 import androidx.compose.runtime.Immutable
+import com.example.vegamovies.data.config.SiteConfig
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -8,6 +9,17 @@ enum class MediaType {
   MOVIE,
   SERIES,
   ANIME,
+}
+
+@Serializable
+enum class MediaSource(
+  val displayName: String,
+  val hubTitle: String,
+  val subtitle: String,
+) {
+  VEGAMOVIES("Vegamovies", "Vegamovies", "Hollywood"),
+  ROGMOVIES("Bollywood", "Bollywood", "Hindi & OTT"),
+  GOKUHD("Anime", "Anime", "Sub & Dub"),
 }
 
 @Immutable
@@ -56,6 +68,7 @@ data class MediaItem(
   val genres: List<String> = emptyList(),
   val platforms: List<String> = emptyList(),
   val mediaType: MediaType = MediaType.MOVIE,
+  val source: MediaSource = MediaSource.VEGAMOVIES,
   val seasonInfo: String? = null,
   val sizeSummary: String? = null,
   val screenshots: List<String> = emptyList(),
@@ -96,6 +109,7 @@ data class CachedCatalog(
   val disneyHotstar: List<MediaItem> = emptyList(),
   val appleTv: List<MediaItem> = emptyList(),
   val ultraHd4k: List<MediaItem> = emptyList(),
+  val gokuSitemapCatalog: List<MediaItem> = emptyList(),
 )
 
 @Immutable
@@ -103,6 +117,8 @@ data class VegaSectionSpec(
   val title: String,
   val categoryId: Int? = null,
   val searchQuery: String? = null,
+  val source: MediaSource = MediaSource.VEGAMOVIES,
+  val pathSuffix: String? = null,
 )
 
 object VegaCategories {
@@ -160,32 +176,41 @@ object VegaCategories {
       "C-Drama" to CHINESE_SERIES,
     )
 
-  /** All Vegamovies website sections (explicitly excluding xprimehub). */
+  /** Top-level site hubs surfaced prominently on Home. */
+  val primaryHubs: List<VegaSectionSpec> =
+    listOf(
+      VegaSectionSpec("Vegamovies", categoryId = DUAL_AUDIO_MOVIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Bollywood", categoryId = SiteConfig.ROGMOVIES_CAT_BOLLYWOOD, source = MediaSource.ROGMOVIES),
+      VegaSectionSpec("Anime", pathSuffix = SiteConfig.GOKUHD_PATH_HOME, source = MediaSource.GOKUHD),
+    )
+
+  /** All curated sections (explicitly excluding xprimehub), routing Bollywood -> Rogmovies & Anime -> GokuHD. */
   val allSections: List<VegaSectionSpec> =
     listOf(
-      VegaSectionSpec("K-Drama", categoryId = KOREAN_SERIES),
-      VegaSectionSpec("C-Drama", categoryId = CHINESE_SERIES),
-      VegaSectionSpec("Netflix", categoryId = NETFLIX),
-      VegaSectionSpec("Amazon Prime", categoryId = AMAZON_PRIME),
-      VegaSectionSpec("Bollywood", categoryId = HINDI_DUBBED),
-      VegaSectionSpec("Anime", categoryId = ANIME_SERIES),
-      VegaSectionSpec("Disney+ / Hotstar", categoryId = JIOHOTSTAR),
-      VegaSectionSpec("Apple TV+", categoryId = APPLE_TV),
-      VegaSectionSpec("Dual Audio", categoryId = DUAL_AUDIO_MOVIES),
-      VegaSectionSpec("Web Series", categoryId = DUAL_AUDIO_SERIES),
-      VegaSectionSpec("Turkish", categoryId = TURKISH_SERIES),
-      VegaSectionSpec("HBO", categoryId = HBO),
-      VegaSectionSpec("miniTV", categoryId = MINITV),
-      VegaSectionSpec("Discovery+", categoryId = DISCOVERY),
-      VegaSectionSpec("WWE Shows", categoryId = WWE_SHOW),
-      VegaSectionSpec("4K UHD", categoryId = ULTRA_HD_4K),
-      VegaSectionSpec("60FPS", categoryId = FPS_60),
-      VegaSectionSpec("Action", categoryId = ACTION),
-      VegaSectionSpec("Sci-Fi", categoryId = SCI_FI),
-      VegaSectionSpec("Thriller", categoryId = THRILLER),
-      VegaSectionSpec("Horror", categoryId = HORROR),
-      VegaSectionSpec("Comedy", categoryId = COMEDY),
-      VegaSectionSpec("Romance", categoryId = ROMANCE),
-      VegaSectionSpec("Drama", categoryId = DRAMA),
+      VegaSectionSpec("Hindi Dubbed", categoryId = SiteConfig.ROGMOVIES_CAT_HINDI_DUBBED, source = MediaSource.ROGMOVIES),
+      VegaSectionSpec("Anime Series", pathSuffix = SiteConfig.GOKUHD_PATH_SERIES, source = MediaSource.GOKUHD),
+      VegaSectionSpec("Anime Movies", pathSuffix = SiteConfig.GOKUHD_PATH_MOVIES, source = MediaSource.GOKUHD),
+      VegaSectionSpec("K-Drama", categoryId = KOREAN_SERIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("C-Drama", categoryId = CHINESE_SERIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Netflix", categoryId = NETFLIX, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Amazon Prime", categoryId = AMAZON_PRIME, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Disney+ / Hotstar", categoryId = JIOHOTSTAR, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Apple TV+", categoryId = APPLE_TV, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Dual Audio", categoryId = DUAL_AUDIO_MOVIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Web Series", categoryId = DUAL_AUDIO_SERIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Turkish", categoryId = TURKISH_SERIES, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("HBO", categoryId = HBO, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("miniTV", categoryId = MINITV, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Discovery+", categoryId = DISCOVERY, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("WWE Shows", categoryId = WWE_SHOW, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("4K UHD", categoryId = ULTRA_HD_4K, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("60FPS", categoryId = FPS_60, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Action", categoryId = ACTION, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Sci-Fi", categoryId = SCI_FI, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Thriller", categoryId = THRILLER, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Horror", categoryId = HORROR, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Comedy", categoryId = COMEDY, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Romance", categoryId = ROMANCE, source = MediaSource.VEGAMOVIES),
+      VegaSectionSpec("Drama", categoryId = DRAMA, source = MediaSource.VEGAMOVIES),
     )
 }

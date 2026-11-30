@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 class CatalogDiskCache(private val filesDir: File) {
 
-  private val cacheFile = File(filesDir, "vega_catalog_cache_v3.json")
+  private val cacheFile = File(filesDir, "vega_catalog_cache_v4.json")
   private val json = Json {
     ignoreUnknownKeys = true
     isLenient = true
@@ -28,7 +28,7 @@ class CatalogDiskCache(private val filesDir: File) {
   suspend fun write(catalog: CachedCatalog) =
     withContext(Dispatchers.IO) {
       runCatching {
-        val tmp = File(filesDir, "vega_catalog_cache_v3.tmp")
+        val tmp = File(filesDir, "vega_catalog_cache_v4.tmp")
         tmp.writeText(json.encodeToString(catalog))
         tmp.renameTo(cacheFile)
       }

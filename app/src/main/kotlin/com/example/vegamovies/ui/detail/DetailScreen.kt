@@ -138,8 +138,17 @@ fun DetailScreen(
     return
   }
 
+  var isEnrichingLinks by remember(movieId) { mutableStateOf(false) }
+
   LaunchedEffect(currentItem.id) {
-    repository.prefetchMirrorsForItem(currentItem)
+    if (currentItem.downloadGroups.isEmpty() && currentItem.watchOnlineUrl == null) {
+      isEnrichingLinks = true
+      val enriched = repository.enrichItemDetailsIfNeeded(currentItem)
+      repository.prefetchMirrorsForItem(enriched)
+      isEnrichingLinks = false
+    } else {
+      repository.prefetchMirrorsForItem(currentItem)
+    }
   }
 
   val catalog by repository.catalog.collectAsStateWithLifecycle()
@@ -500,7 +509,22 @@ fun DetailScreen(
         }
       }
 
-      if (currentItem.downloadGroups.isEmpty()) {
+      if (isEnrichingLinks && currentItem.downloadGroups.isEmpty()) {
+        item(key = "enriching_links") {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            CircularProgressIndicator(color = VegaCyan, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+              text = "Fetching download & watch links from ${currentItem.source.displayName}...",
+              style = MaterialTheme.typography.labelMedium,
+              color = VegaTextSecondary,
+            )
+          }
+        }
+      } else if (currentItem.downloadGroups.isEmpty()) {
         item(key = "fallback_post_link") {
           OutlinedButton(
             onClick = { onOpenBrowser(currentItem.postUrl, currentItem.title, false) },

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,10 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vegamovies.data.VegaRepository
+import com.example.vegamovies.data.config.SiteConfig
 import com.example.vegamovies.data.model.MediaItem
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.ui.components.PosterCard
 import com.example.vegamovies.ui.theme.VegaBg
 import com.example.vegamovies.ui.theme.VegaCyan
+import com.example.vegamovies.ui.theme.VegaTextMuted
 import com.example.vegamovies.ui.theme.VegaTextPrimary
 import com.example.vegamovies.ui.theme.VegaTextSecondary
 import kotlinx.coroutines.launch
@@ -56,8 +60,11 @@ fun SectionScreen(
   title: String,
   categoryId: Int?,
   searchQuery: String?,
+  source: MediaSource = MediaSource.VEGAMOVIES,
+  pathSuffix: String? = null,
   repository: VegaRepository,
   onBack: () -> Unit,
+  onSearchClick: (MediaSource) -> Unit,
   onMovieClick: (MediaItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -73,13 +80,23 @@ fun SectionScreen(
   var canLoadMore by remember { mutableStateOf(true) }
   val gridState = rememberLazyGridState()
   val scope = rememberCoroutineScope()
+  val minPageThreshold = if (source == MediaSource.GOKUHD) 8 else 16
 
-  LaunchedEffect(categoryId, searchQuery) {
+  LaunchedEffect(source, categoryId, pathSuffix, searchQuery) {
     isLoading = true
     page = 1
-    val first = runCatching { repository.fetchPage(1, categoryId = categoryId, searchQuery = searchQuery) }.getOrDefault(emptyList())
+    val first =
+      runCatching {
+        repository.fetchPage(
+          page = 1,
+          source = source,
+          categoryId = categoryId,
+          pathSuffix = pathSuffix,
+          searchQuery = searchQuery,
+        )
+      }.getOrDefault(emptyList())
     items = first
-    canLoadMore = first.size >= 16
+    canLoadMore = first.size >= minPageThreshold
     isLoading = false
   }
 
@@ -94,13 +111,22 @@ fun SectionScreen(
     if (shouldLoadMore && !isLoading) {
       isLoading = true
       val nextPage = page + 1
-      val more = runCatching { repository.fetchPage(nextPage, categoryId = categoryId, searchQuery = searchQuery) }.getOrDefault(emptyList())
+      val more =
+        runCatching {
+          repository.fetchPage(
+            page = nextPage,
+            source = source,
+            categoryId = categoryId,
+            pathSuffix = pathSuffix,
+            searchQuery = searchQuery,
+          )
+        }.getOrDefault(emptyList())
       if (more.isEmpty()) {
         canLoadMore = false
       } else {
         items = (items + more).distinctBy { it.id }
         page = nextPage
-        if (more.size < 16) canLoadMore = false
+        if (more.size < minPageThreshold) canLoadMore = false
       }
       isLoading = false
     }
@@ -114,31 +140,52 @@ fun SectionScreen(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
         IconButton(onClick = onBack) {
           Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = VegaTextPrimary)
         }
-        Text(
-          text = title,
-          style = MaterialTheme.typography.headlineSmall,
-          color = VegaTextPrimary,
-        )
-      }
-      IconButton(
-        onClick = {
-          scope.launch {
-            isRefreshing = true
-            val refreshed = runCatching { repository.fetchPage(1, categoryId = categoryId, searchQuery = searchQuery) }.getOrDefault(emptyList())
-            if (refreshed.isNotEmpty()) {
-              items = refreshed
-              page = 1
-              canLoadMore = refreshed.size >= 16
-            }
-            isRefreshing = false
-          }
+        Column {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = VegaTextPrimary,
+          )
+          Text(
+            text = SiteConfig.hostFor(source),
+            style = MaterialTheme.typography.labelSmall,
+            color = VegaTextMuted,
+          )
         }
-      ) {
-        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = VegaCyan)
+      }
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onSearchClick(source) }) {
+          Icon(Icons.Rounded.Search, contentDescription = "Search $title", tint = VegaTextPrimary)
+        }
+        IconButton(
+          onClick = {
+            scope.launch {
+              isRefreshing = true
+              val refreshed =
+                runCatching {
+                  repository.fetchPage(
+                    page = 1,
+                    source = source,
+                    categoryId = categoryId,
+                    pathSuffix = pathSuffix,
+                    searchQuery = searchQuery,
+                  )
+                }.getOrDefault(emptyList())
+              if (refreshed.isNotEmpty()) {
+                items = refreshed
+                page = 1
+                canLoadMore = refreshed.size >= minPageThreshold
+              }
+              isRefreshing = false
+            }
+          }
+        ) {
+          Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = VegaCyan)
+        }
       }
     }
 
@@ -156,7 +203,16 @@ fun SectionScreen(
         onRefresh = {
           scope.launch {
             isRefreshing = true
-            val refreshed = runCatching { repository.fetchPage(1, categoryId = categoryId, searchQuery = searchQuery) }.getOrDefault(emptyList())
+            val refreshed =
+              runCatching {
+                repository.fetchPage(
+                  page = 1,
+                  source = source,
+                  categoryId = categoryId,
+                  pathSuffix = pathSuffix,
+                  searchQuery = searchQuery,
+                )
+              }.getOrDefault(emptyList())
             if (refreshed.isNotEmpty()) items = refreshed
             isRefreshing = false
           }

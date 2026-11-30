@@ -13,6 +13,10 @@ class AdBlockerTest {
     assertTrue(AdBlocker.isBlocked("intent://something#Intent;end"))
 
     assertFalse(AdBlocker.isBlocked("https://vegamovies.latino/"))
+    assertFalse(AdBlocker.isBlocked("https://rogmovies.beauty/"))
+    assertFalse(AdBlocker.isBlocked("https://gokuhd.my/"))
+    assertTrue(AdBlocker.isTrustedMirrorOrHost("https://rogmovies.beauty/test"))
+    assertTrue(AdBlocker.isTrustedMirrorOrHost("https://gokuhd.my/test"))
     assertFalse(AdBlocker.isBlocked("https://nexdrive.beer/genxfm784776522937/"))
     assertFalse(AdBlocker.isBlocked("https://fastdl.beer/embed.php?download=abc"))
     assertFalse(AdBlocker.isBlocked("https://playdrive.vip/e/AQGiYxwACUuU5A"))

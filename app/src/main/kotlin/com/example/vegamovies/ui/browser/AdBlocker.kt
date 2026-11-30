@@ -1,5 +1,6 @@
 package com.example.vegamovies.ui.browser
 
+import com.example.vegamovies.data.config.SiteConfig
 import java.net.URI
 
 object AdBlocker {
@@ -100,6 +101,8 @@ object AdBlocker {
   private val TRUSTED_HOST_SUBSTRINGS =
     listOf(
       "vegamovies",
+      "rogmovies",
+      "gokuhd",
       "nexdrive",
       "fastdl",
       "vcloud",
@@ -147,6 +150,9 @@ object AdBlocker {
   fun isTrustedMirrorOrHost(url: String?): Boolean {
     val host = extractHost(url)
     if (host.isBlank()) return false
+    if (SiteConfig.allBaseHosts().any { baseHost -> host == baseHost || host.endsWith(".$baseHost") }) {
+      return true
+    }
     return TRUSTED_HOST_SUBSTRINGS.any { host.contains(it) }
   }
 

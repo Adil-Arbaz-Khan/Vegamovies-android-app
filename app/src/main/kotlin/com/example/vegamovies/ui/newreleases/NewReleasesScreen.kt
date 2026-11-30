@@ -55,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vegamovies.data.VegaRepository
+import com.example.vegamovies.data.config.SiteConfig
 import com.example.vegamovies.data.model.MediaItem
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.data.model.MediaType
 import com.example.vegamovies.data.model.VegaCategories
 import com.example.vegamovies.ui.components.PosterCard
@@ -72,14 +74,20 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private enum class ReleaseFilter(val label: String, val categoryId: Int? = null) {
+private enum class ReleaseFilter(
+  val label: String,
+  val categoryId: Int? = null,
+  val source: MediaSource = MediaSource.VEGAMOVIES,
+  val pathSuffix: String? = null,
+  val requiresRemoteFetch: Boolean = categoryId != null || source != MediaSource.VEGAMOVIES,
+) {
   ALL("All New"),
   MOVIES("Movies"),
   SERIES("Web Series"),
-  BOLLYWOOD("Bollywood", VegaCategories.HINDI_DUBBED),
+  BOLLYWOOD("Bollywood", SiteConfig.ROGMOVIES_CAT_BOLLYWOOD, source = MediaSource.ROGMOVIES),
   KDRAMA("K-Drama", VegaCategories.KOREAN_SERIES),
   CDRAMA("C-Drama", VegaCategories.CHINESE_SERIES),
-  ANIME("Anime", VegaCategories.ANIME_SERIES),
+  ANIME("Anime", categoryId = null, source = MediaSource.GOKUHD, pathSuffix = SiteConfig.GOKUHD_PATH_HOME),
   NETFLIX("Netflix", VegaCategories.NETFLIX),
   PRIME("Prime Video", VegaCategories.AMAZON_PRIME),
   DISNEY("Disney+", VegaCategories.JIOHOTSTAR),
@@ -113,11 +121,20 @@ fun NewReleasesScreen(
     currentPage = 1
     pagedItems = emptyList()
     hasMorePages = true
-    if (selectedFilter.categoryId != null) {
+    if (selectedFilter.requiresRemoteFetch) {
       isLoadingMore = true
-      val page1 = runCatching { repository.fetchPage(1, categoryId = selectedFilter.categoryId, markAsNew = true) }.getOrDefault(emptyList())
+      val page1 =
+        runCatching {
+          repository.fetchPage(
+            page = 1,
+            source = selectedFilter.source,
+            categoryId = selectedFilter.categoryId,
+            pathSuffix = selectedFilter.pathSuffix,
+            markAsNew = true,
+          )
+        }.getOrDefault(emptyList())
       pagedItems = page1
-      hasMorePages = page1.size >= 15
+      hasMorePages = page1.size >= if (selectedFilter.source == MediaSource.GOKUHD) 8 else 15
       isLoadingMore = false
     }
   }
@@ -145,14 +162,21 @@ fun NewReleasesScreen(
       val nextPage = currentPage + 1
       val more =
         runCatching {
-          repository.fetchPage(nextPage, categoryId = selectedFilter.categoryId, markAsNew = true)
+          repository.fetchPage(
+            page = nextPage,
+            source = selectedFilter.source,
+            categoryId = selectedFilter.categoryId,
+            pathSuffix = selectedFilter.pathSuffix,
+            markAsNew = true,
+          )
         }.getOrDefault(emptyList())
       if (more.isEmpty()) {
         hasMorePages = false
       } else {
         pagedItems = (pagedItems + more).distinctBy { it.id }
         currentPage = nextPage
-        if (more.size < 10) hasMorePages = false
+        val minCount = if (selectedFilter.source == MediaSource.GOKUHD) 8 else 10
+        if (more.size < minCount) hasMorePages = false
       }
       isLoadingMore = false
     }
@@ -191,7 +215,7 @@ fun NewReleasesScreen(
         val syncText =
           if (catalog.lastSyncedEpochMs > 0L) {
             val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault())
-            "Auto-fetched from vegamovies.latino • ${fmt.format(Date(catalog.lastSyncedEpochMs))}"
+            "Synced Vegamovies, Bollywood & Anime • ${fmt.format(Date(catalog.lastSyncedEpochMs))}"
           } else {
             "Auto-fetching latest movies & episodes..."
           }
@@ -204,8 +228,17 @@ fun NewReleasesScreen(
             isSyncing = true
             repository.checkForNewReleases()
             repository.dismissNewReleaseBanner()
-            if (selectedFilter.categoryId != null) {
-              pagedItems = runCatching { repository.fetchPage(1, selectedFilter.categoryId, markAsNew = true) }.getOrDefault(pagedItems)
+            if (selectedFilter.requiresRemoteFetch) {
+              pagedItems =
+                runCatching {
+                  repository.fetchPage(
+                    page = 1,
+                    source = selectedFilter.source,
+                    categoryId = selectedFilter.categoryId,
+                    pathSuffix = selectedFilter.pathSuffix,
+                    markAsNew = true,
+                  )
+                }.getOrDefault(pagedItems)
             }
             isSyncing = false
           }

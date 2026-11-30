@@ -1,5 +1,7 @@
 package com.example.vegamovies.data.parser
 
+import com.example.vegamovies.data.config.SiteConfig
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.data.model.MediaType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,5 +108,93 @@ class VegaPostParserTest {
       "Lucifer",
       VegaPostParser.extractCleanTitle("Watch Lucifer (Season 1 – 5) {Hindi-English} NETFLiX TV-Series Online HD"),
     )
+  }
+
+  @Test
+  fun parsesRogmoviesBollywoodPostWithNamespacedIdAndHindiDefault() {
+    val dto =
+      WpPostDto(
+        id = 196402L,
+        date = "2026-11-30T15:26:14",
+        link = "${SiteConfig.ROGMOVIES_BASE_URL}/download-melbourne-mates/",
+        title = WpRenderedText("Download Melbourne Mates (Hindi) – Season 1 | NETFLiX-Series 480p 720p 1080p"),
+        content =
+          WpRenderedText(
+            """
+            <p><a href="${SiteConfig.ROGMOVIES_BASE_URL}/category/bollywood/">Bollywood</a></p>
+            <h4>Melbourne Mates S01 720p [1.4GB]</h4>
+            <p><a href="https://nexdrive.beer/genxfm784776523578/">Download Now</a></p>
+            """.trimIndent()
+          ),
+        categories = listOf(SiteConfig.ROGMOVIES_CAT_BOLLYWOOD),
+        classList = listOf("category-bollywood", "category-netflix"),
+        fifuImageUrl = "https://image.tmdb.org/t/p/original/nk6rU7Nn0UjEsioAV8zh2O5MGgY.jpg",
+      )
+
+    val item = VegaPostParser.toMediaItem(dto, source = MediaSource.ROGMOVIES)
+    assertEquals(1_000_196_402L, item.id)
+    assertEquals(MediaSource.ROGMOVIES, item.source)
+    assertTrue("Hindi" in item.languages)
+    assertTrue("Bollywood" in item.platforms)
+    assertEquals(1, item.downloadGroups.size)
+  }
+
+  @Test
+  fun parsesGokuHtmlFeedSitemapAndPostEnrichment() {
+    val archiveHtml =
+      """
+      <article id="post-4297" class="post-4297 post category-action category-animation category-hindi category-anime-series">
+        <div class="inside-article">
+          <div class="post-image">
+            <a href="https://gokuhd.my/a-wild-last-boss-appeared-season-1-2-hindi-dubbed-web-dl-1080p-720p/">
+              <div class="poster-image-wrap">
+                <img src="https://gokuhd.my/wp-content/uploads/2026/01/A-Wild-Last-Boss-Appeared.jpg" />
+                <div class="imdb-badge"><span class="imdb-score">7.0</span></div>
+              </div>
+            </a>
+          </div>
+          <h2 class="entry-title"><a href="https://gokuhd.my/a-wild-last-boss-appeared-season-1-2-hindi-dubbed-web-dl-1080p-720p/">A Wild Last Boss Appeared! (Season 1 – 2) Hindi Dubbed 1080p 720p</a></h2>
+        </div>
+      </article>
+      """.trimIndent()
+
+    val feed = VegaPostParser.parseGokuHtmlFeed(archiveHtml, isNew = true)
+    assertEquals(1, feed.size)
+    val baseItem = feed.first()
+    assertEquals(2_000_004_297L, baseItem.id)
+    assertEquals(MediaSource.GOKUHD, baseItem.source)
+    assertEquals(MediaType.ANIME, baseItem.mediaType)
+    assertEquals(7.0, baseItem.imdbRating ?: 0.0, 0.01)
+
+    val postHtml =
+      """
+      <article class="single-entry-body">
+        <p>The last boss of a great battle with heroes returns 200 years after her defeat to explore the changed world.</p>
+        <img src="https://imgbb.fit/ib/sample1.jpg">
+        <h4>Download A Wild Last Boss Appeared! S02 {Hindi-Japanese} 1080p [350MB/E]</h4>
+        <p><center><a href="https://nexdrive.beer/genxfm784776519405/">Source 1</a></center></p>
+      </article>
+      """.trimIndent()
+
+    val enriched = VegaPostParser.enrichGokuPostHtml(baseItem, postHtml)
+    assertTrue(enriched.synopsis.contains("200 years"))
+    assertEquals(1, enriched.downloadGroups.size)
+    assertEquals("https://nexdrive.beer/genxfm784776519405/", enriched.downloadGroups.first().links.first().url)
+
+    val sitemapXml =
+      """
+      <urlset>
+        <url><loc>https://gokuhd.my/</loc></url>
+        <url>
+          <loc>https://gokuhd.my/solo-leveling-season-1-hindi-dubbed-1080p/</loc>
+          <lastmod>2026-11-29T22:41:49+00:00</lastmod>
+          <image:image><image:loc>https://gokuhd.my/wp-content/uploads/solo.jpg</image:loc></image:image>
+        </url>
+      </urlset>
+      """.trimIndent()
+    val sitemapItems = VegaPostParser.parseGokuSitemapXml(sitemapXml)
+    assertEquals(1, sitemapItems.size)
+    assertEquals("Solo Leveling", sitemapItems.first().title)
+    assertEquals(MediaSource.GOKUHD, sitemapItems.first().source)
   }
 }

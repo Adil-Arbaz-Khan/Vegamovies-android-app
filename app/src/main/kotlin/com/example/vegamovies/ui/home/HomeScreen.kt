@@ -34,9 +34,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocalMovies
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,12 +64,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vegamovies.R
 import com.example.vegamovies.data.VegaRepository
+import com.example.vegamovies.data.config.SiteConfig
 import com.example.vegamovies.data.model.MediaItem
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.data.model.VegaCategories
 import com.example.vegamovies.data.model.VegaSectionSpec
 import com.example.vegamovies.ui.components.HeroCarousel
@@ -188,7 +194,56 @@ fun HomeScreen(
             )
           }
 
-          // Quick access strip for ALL Vegamovies sections (excluding xprimehub)
+          // Primary Site Hubs: Vegamovies (Hollywood), Bollywood (rogmovies.beauty), Anime (gokuhd.my)
+          item(key = "primary_source_hubs", contentType = "source_hubs") {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              VegaCategories.primaryHubs.forEach { hub ->
+                val accent = sectionAccentColor(hub.title)
+                val hubIcon =
+                  when (hub.source) {
+                    MediaSource.VEGAMOVIES -> Icons.Rounded.LocalMovies
+                    MediaSource.ROGMOVIES -> Icons.Rounded.Star
+                    MediaSource.GOKUHD -> Icons.Rounded.PlayCircle
+                  }
+                Surface(
+                  color = VegaSurfaceElevated,
+                  shape = RoundedCornerShape(14.dp),
+                  border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                  modifier = Modifier.weight(1f).clickable { onOpenSection(hub) },
+                ) {
+                  Column(
+                    modifier =
+                      Modifier.background(
+                        Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), Color.Transparent))
+                      ).padding(horizontal = 10.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(hubIcon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                    Text(
+                      text = hub.title,
+                      style = MaterialTheme.typography.labelLarge,
+                      color = VegaTextPrimary,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = hub.source.subtitle,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = VegaTextSecondary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          // Quick access strip for ALL curated sections (excluding xprimehub)
           item(key = "all_sections_hub", contentType = "hub") {
             LazyRow(
               contentPadding = PaddingValues(horizontal = 16.dp),
@@ -357,13 +412,21 @@ fun HomeScreen(
 
           item(key = "bollywood", contentType = "rail") {
             MediaRail(
-              title = "Bollywood & Hindi Dubbed",
+              title = "Bollywood & Hindi",
               items = catalog.bollywoodHindi,
               userRatings = userRatings,
               accentColor = VegaGold,
               cardWidth = cardWidth,
               onItemClick = { repository.recordView(it); onMovieClick(it) },
-              onSeeAllClick = { onOpenSection(VegaSectionSpec("Bollywood & Hindi", categoryId = VegaCategories.HINDI_DUBBED)) },
+              onSeeAllClick = {
+                onOpenSection(
+                  VegaSectionSpec(
+                    title = "Bollywood",
+                    categoryId = SiteConfig.ROGMOVIES_CAT_BOLLYWOOD,
+                    source = MediaSource.ROGMOVIES,
+                  )
+                )
+              },
             )
           }
 
@@ -405,13 +468,21 @@ fun HomeScreen(
 
           item(key = "anime", contentType = "rail") {
             MediaRail(
-              title = "Anime Series",
+              title = "Anime",
               items = catalog.anime,
               userRatings = userRatings,
-              accentColor = VegaGold,
+              accentColor = VegaEmerald,
               cardWidth = cardWidth,
               onItemClick = { repository.recordView(it); onMovieClick(it) },
-              onSeeAllClick = { onOpenSection(VegaSectionSpec("Anime Series", categoryId = VegaCategories.ANIME_SERIES)) },
+              onSeeAllClick = {
+                onOpenSection(
+                  VegaSectionSpec(
+                    title = "Anime",
+                    pathSuffix = SiteConfig.GOKUHD_PATH_HOME,
+                    source = MediaSource.GOKUHD,
+                  )
+                )
+              },
             )
           }
 

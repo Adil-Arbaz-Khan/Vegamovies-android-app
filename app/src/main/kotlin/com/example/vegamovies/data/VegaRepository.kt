@@ -2,8 +2,10 @@ package com.example.vegamovies.data
 
 import androidx.compose.runtime.Immutable
 import com.example.vegamovies.data.cache.CatalogDiskCache
+import com.example.vegamovies.data.config.SiteConfig
 import com.example.vegamovies.data.model.CachedCatalog
 import com.example.vegamovies.data.model.MediaItem
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.data.model.ResolvedMirror
 import com.example.vegamovies.data.model.VegaCategories
 import com.example.vegamovies.data.network.VegaApiClient
@@ -24,11 +26,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Immutable
 data class CatalogUiState(
@@ -51,6 +56,13 @@ data class CatalogUiState(
   val newlyDetectedCount: Int = 0,
   val lastSyncedEpochMs: Long = 0L,
   val errorMessage: String? = null,
+)
+
+@Immutable
+data class SearchUiSnapshot(
+  val results: List<MediaItem> = emptyList(),
+  val pendingSources: Set<MediaSource> = emptySet(),
+  val completedSources: Set<MediaSource> = emptySet(),
 )
 
 class VegaRepository(
@@ -103,6 +115,10 @@ class VegaRepository(
     scope.launch {
       val cached = diskCache.read()
       if (cached != null && (cached.newReleases.isNotEmpty() || cached.trending.isNotEmpty())) {
+        if (cached.gokuSitemapCatalog.isNotEmpty()) {
+          api.seedGokuSitemapCache(cached.gokuSitemapCatalog)
+          indexItems(cached.gokuSitemapCatalog)
+        }
         val initial =
           CatalogUiState(
             isInitialLoading = false,
@@ -145,75 +161,87 @@ class VegaRepository(
     _catalog.value = _catalog.value.copy(isRefreshing = true, errorMessage = null)
     try {
       val prevTopIds = _catalog.value.newReleases.map { it.id }.toSet()
-      val results =
+      val (results, gokuSitemap) =
         coroutineScope {
-          val dNew = async { fetchSafe(perPage = 24, markAsNew = true) }
-          val dTrend = async { fetchSafe(perPage = 16, categoryId = VegaCategories.TRENDING) }
-          val dMovies = async { fetchSafe(perPage = 16, categoryId = VegaCategories.DUAL_AUDIO_MOVIES) }
-          val dSeries = async { fetchSafe(perPage = 16, categoryId = VegaCategories.DUAL_AUDIO_SERIES) }
-          val dAnime = async { fetchSafe(perPage = 14, categoryId = VegaCategories.ANIME_SERIES) }
-          val dNfx = async { fetchSafe(perPage = 14, categoryId = VegaCategories.NETFLIX) }
-          val dAmzn = async { fetchSafe(perPage = 14, categoryId = VegaCategories.AMAZON_PRIME) }
-          val dKdrama = async { fetchSafe(perPage = 14, categoryId = VegaCategories.KOREAN_SERIES) }
-          val dCdrama = async { fetchSafe(perPage = 14, categoryId = VegaCategories.CHINESE_SERIES) }
-          val dBollywood = async { fetchSafe(perPage = 14, categoryId = VegaCategories.HINDI_DUBBED) }
-          val dDisney = async { fetchSafe(perPage = 14, categoryId = VegaCategories.JIOHOTSTAR) }
-          val dApple = async { fetchSafe(perPage = 14, categoryId = VegaCategories.APPLE_TV) }
-          val dUhd = async { fetchSafe(perPage = 14, categoryId = VegaCategories.ULTRA_HD_4K) }
+          val dVegaNew = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 18, markAsNew = true) }
+          val dRogNew = async { fetchSafe(source = MediaSource.ROGMOVIES, perPage = 10, markAsNew = true) }
+          val dTrend = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 16, categoryId = VegaCategories.TRENDING) }
+          val dMovies = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 16, categoryId = VegaCategories.DUAL_AUDIO_MOVIES) }
+          val dSeries = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 16, categoryId = VegaCategories.DUAL_AUDIO_SERIES) }
+          val dAnime = async { fetchSafe(source = MediaSource.GOKUHD, perPage = 16, pathSuffix = SiteConfig.GOKUHD_PATH_HOME, markAsNew = true) }
+          val dNfx = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.NETFLIX) }
+          val dAmzn = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.AMAZON_PRIME) }
+          val dKdrama = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.KOREAN_SERIES) }
+          val dCdrama = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.CHINESE_SERIES) }
+          val dBollywood = async { fetchSafe(source = MediaSource.ROGMOVIES, perPage = 16, categoryId = SiteConfig.ROGMOVIES_CAT_BOLLYWOOD) }
+          val dDisney = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.JIOHOTSTAR) }
+          val dApple = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.APPLE_TV) }
+          val dUhd = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 14, categoryId = VegaCategories.ULTRA_HD_4K) }
           val affinityCats = TasteRecommendationEngine.topAffinityCategoryIds(tasteData.value)
           val dTaste =
             async {
               if (affinityCats.isEmpty()) emptyList()
               else {
                 affinityCats
-                  .map { catId -> async { fetchSafe(perPage = 12, categoryId = catId) } }
+                  .map { catId -> async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 12, categoryId = catId) } }
                   .awaitAll()
                   .flatten()
               }
             }
+          val dGokuSitemap =
+            async {
+              runCatching { api.getOrFetchGokuSitemapCatalog() }.getOrDefault(emptyList())
+            }
 
-          listOf(
-            dNew, dTrend, dMovies, dSeries, dAnime, dNfx, dAmzn,
-            dKdrama, dCdrama, dBollywood, dDisney, dApple, dUhd, dTaste
-          ).awaitAll()
+          val list =
+            listOf(
+              dVegaNew, dRogNew, dTrend, dMovies, dSeries, dAnime, dNfx, dAmzn,
+              dKdrama, dCdrama, dBollywood, dDisney, dApple, dUhd, dTaste,
+            ).awaitAll()
+          list to dGokuSitemap.await()
         }
 
-      val newRel = results[0]
-      if (newRel.isEmpty() && _catalog.value.newReleases.isEmpty()) {
+      val vegaNew = results[0]
+      val rogNew = results[1]
+      val animeList = results[5]
+      val blendedNew = interleaveNewReleases(vegaNew, rogNew, animeList)
+
+      if (blendedNew.isEmpty() && _catalog.value.newReleases.isEmpty()) {
         _catalog.value =
           _catalog.value.copy(
             isInitialLoading = false,
             isRefreshing = false,
-            errorMessage = "Unable to reach vegamovies.latino. Check connection and retry.",
+            errorMessage = "Unable to reach streaming sources. Check connection and retry.",
           )
         return
       }
 
-      val newlyDetected = if (prevTopIds.isEmpty()) 0 else newRel.count { it.id !in prevTopIds }
+      val newlyDetected = if (prevTopIds.isEmpty()) 0 else blendedNew.count { it.id !in prevTopIds }
       val now = System.currentTimeMillis()
       val updated =
         _catalog.value.copy(
           isInitialLoading = false,
           isRefreshing = false,
-          newReleases = newRel.ifEmpty { _catalog.value.newReleases },
-          trending = results[1].ifEmpty { _catalog.value.trending },
-          dualAudioMovies = results[2].ifEmpty { _catalog.value.dualAudioMovies },
-          series = results[3].ifEmpty { _catalog.value.series },
-          anime = results[4].ifEmpty { _catalog.value.anime },
-          netflix = results[5].ifEmpty { _catalog.value.netflix },
-          primeVideo = results[6].ifEmpty { _catalog.value.primeVideo },
-          kdrama = results[7].ifEmpty { _catalog.value.kdrama },
-          cdrama = results[8].ifEmpty { _catalog.value.cdrama },
-          bollywoodHindi = results[9].ifEmpty { _catalog.value.bollywoodHindi },
-          disneyHotstar = results[10].ifEmpty { _catalog.value.disneyHotstar },
-          appleTv = results[11].ifEmpty { _catalog.value.appleTv },
-          ultraHd4k = results[12].ifEmpty { _catalog.value.ultraHd4k },
-          extraTastePool = results[13].ifEmpty { _catalog.value.extraTastePool },
+          newReleases = blendedNew.ifEmpty { _catalog.value.newReleases },
+          trending = results[2].ifEmpty { _catalog.value.trending },
+          dualAudioMovies = results[3].ifEmpty { _catalog.value.dualAudioMovies },
+          series = results[4].ifEmpty { _catalog.value.series },
+          anime = animeList.ifEmpty { _catalog.value.anime },
+          netflix = results[6].ifEmpty { _catalog.value.netflix },
+          primeVideo = results[7].ifEmpty { _catalog.value.primeVideo },
+          kdrama = results[8].ifEmpty { _catalog.value.kdrama },
+          cdrama = results[9].ifEmpty { _catalog.value.cdrama },
+          bollywoodHindi = results[10].ifEmpty { _catalog.value.bollywoodHindi },
+          disneyHotstar = results[11].ifEmpty { _catalog.value.disneyHotstar },
+          appleTv = results[12].ifEmpty { _catalog.value.appleTv },
+          ultraHd4k = results[13].ifEmpty { _catalog.value.ultraHd4k },
+          extraTastePool = results[14].ifEmpty { _catalog.value.extraTastePool },
           newlyDetectedCount = if (newlyDetected > 0) newlyDetected else _catalog.value.newlyDetectedCount,
           lastSyncedEpochMs = now,
           errorMessage = null,
         )
       _catalog.value = updated
+      if (gokuSitemap.isNotEmpty()) indexItems(gokuSitemap)
       indexAll(updated)
 
       diskCache.write(
@@ -233,6 +261,7 @@ class VegaRepository(
           disneyHotstar = updated.disneyHotstar,
           appleTv = updated.appleTv,
           ultraHd4k = updated.ultraHd4k,
+          gokuSitemapCatalog = gokuSitemap.take(500),
         )
       )
     } catch (e: Exception) {
@@ -245,18 +274,51 @@ class VegaRepository(
     }
   }
 
+  private fun interleaveNewReleases(
+    vega: List<MediaItem>,
+    rog: List<MediaItem>,
+    anime: List<MediaItem>,
+  ): List<MediaItem> {
+    val maxLen = maxOf(vega.size, rog.size, anime.size)
+    val merged = ArrayList<MediaItem>(vega.size + rog.size + anime.size)
+    for (i in 0 until maxLen) {
+      if (i < vega.size) merged.add(vega[i])
+      if (i < rog.size) merged.add(rog[i])
+      if (i < anime.size && i < 6) merged.add(anime[i])
+    }
+    return merged.distinctBy { it.id }.take(36)
+  }
+
   private suspend fun fetchSafe(
+    source: MediaSource = MediaSource.VEGAMOVIES,
     perPage: Int,
     categoryId: Int? = null,
+    pathSuffix: String? = null,
     markAsNew: Boolean = false,
   ): List<MediaItem> =
     runCatching {
-      sanitize(api.fetchPosts(page = 1, perPage = perPage, categoryId = categoryId, markAsNew = markAsNew))
+      sanitize(
+        api.fetchPosts(
+          source = source,
+          page = 1,
+          perPage = perPage,
+          categoryId = categoryId,
+          pathSuffix = pathSuffix,
+          markAsNew = markAsNew,
+        )
+      )
     }.getOrDefault(emptyList())
 
   suspend fun checkForNewReleases(): Int {
     return runCatching {
-      val latest = sanitize(api.fetchPosts(page = 1, perPage = 24, markAsNew = true))
+      val (latestVega, latestRog, latestAnime) =
+        coroutineScope {
+          val a = async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 18, markAsNew = true) }
+          val b = async { fetchSafe(source = MediaSource.ROGMOVIES, perPage = 10, markAsNew = true) }
+          val c = async { fetchSafe(source = MediaSource.GOKUHD, perPage = 10, pathSuffix = SiteConfig.GOKUHD_PATH_HOME, markAsNew = true) }
+          Triple(a.await(), b.await(), c.await())
+        }
+      val latest = interleaveNewReleases(latestVega, latestRog, latestAnime)
       if (latest.isEmpty()) return@runCatching 0
       val existingIds = _catalog.value.newReleases.map { it.id }.toSet()
       val fresh = latest.filter { it.id !in existingIds }
@@ -279,21 +341,148 @@ class VegaRepository(
 
   suspend fun fetchPage(
     page: Int,
+    source: MediaSource = MediaSource.VEGAMOVIES,
     categoryId: Int? = null,
+    pathSuffix: String? = null,
     searchQuery: String? = null,
     markAsNew: Boolean = false,
   ): List<MediaItem> {
-    val items = sanitize(api.fetchPosts(page = page, perPage = 20, categoryId = categoryId, searchQuery = searchQuery, markAsNew = markAsNew))
+    val items =
+      sanitize(
+        api.fetchPosts(
+          source = source,
+          page = page,
+          perPage = 20,
+          categoryId = categoryId,
+          pathSuffix = pathSuffix,
+          searchQuery = searchQuery,
+          markAsNew = markAsNew,
+        )
+      )
     indexItems(items)
     return items
   }
 
-  suspend fun search(query: String, page: Int = 1): List<MediaItem> {
+  /**
+   * Emits search results progressively as each site responds.
+   *
+   * - Emits 0ms local + cached GokuHD sitemap hits immediately so there is no perceived lag.
+   * - If [sourceScope] == null (Universal Search), queries Vegamovies, Rogmovies, and GokuHD concurrently
+   *   and streams merged results the instant each backend returns (~10ms Anime, ~1.5s Bollywood, ~2.5s Vegamovies).
+   * - If [sourceScope] != null (Group-wise Scoped Search), queries ONLY the selected site for fastest focused results.
+   */
+  fun searchProgressive(query: String, sourceScope: MediaSource? = null): Flow<SearchUiSnapshot> = channelFlow {
+    val cleanQuery = query.trim()
+    if (cleanQuery.isBlank()) {
+      send(SearchUiSnapshot())
+      return@channelFlow
+    }
+    tasteStore.addSearchQuery(cleanQuery)
+
+    val targets = sourceScope?.let { setOf(it) } ?: MediaSource.entries.toSet()
+    val mutex = Mutex()
+    val collected = mutableListOf<MediaItem>()
+    val completed = mutableSetOf<MediaSource>()
+
+    // 0ms immediate local/cached pass across indexed items & GokuHD sitemap cache
+    val instantHits = matchLocalCatalog(cleanQuery, targets)
+    if (instantHits.isNotEmpty()) {
+      collected.addAll(instantHits)
+      send(
+        SearchUiSnapshot(
+          results = rankSearchResults(collected, cleanQuery),
+          pendingSources = targets,
+          completedSources = emptySet(),
+        )
+      )
+    } else {
+      send(SearchUiSnapshot(results = emptyList(), pendingSources = targets, completedSources = emptySet()))
+    }
+
+    coroutineScope {
+      targets.forEach { src ->
+        launch {
+          val liveHits =
+            runCatching {
+              sanitize(
+                api.fetchPosts(
+                  source = src,
+                  page = 1,
+                  perPage = 20,
+                  searchQuery = cleanQuery,
+                )
+              )
+            }.getOrDefault(emptyList())
+
+          if (liveHits.isNotEmpty()) {
+            indexItems(liveHits)
+          }
+
+          val snapshot =
+            mutex.withLock {
+              collected.addAll(liveHits)
+              completed.add(src)
+              val deduped = rankSearchResults(collected, cleanQuery)
+              SearchUiSnapshot(
+                results = deduped,
+                pendingSources = targets - completed,
+                completedSources = completed.toSet(),
+              )
+            }
+          send(snapshot)
+        }
+      }
+    }
+  }
+
+  private fun matchLocalCatalog(query: String, allowedSources: Set<MediaSource>): List<MediaItem> {
+    val tokens = query.lowercase().split(Regex("""\s+""")).filter { it.isNotBlank() }
+    if (tokens.isEmpty()) return emptyList()
+    val candidates = (_itemIndex.value.values + api.getCachedGokuSitemap()).filter { it.source in allowedSources }
+    return candidates
+      .filter { item ->
+        val haystack = "${item.title} ${item.rawTitle}".lowercase()
+        tokens.all { haystack.contains(it) }
+      }
+      .distinctBy { it.postUrl.trimEnd('/').lowercase() }
+      .take(24)
+  }
+
+  private fun rankSearchResults(items: List<MediaItem>, query: String): List<MediaItem> {
+    val q = query.lowercase()
+    return items
+      .distinctBy { it.postUrl.trimEnd('/').lowercase() }
+      .sortedByDescending { item ->
+        val title = item.title.lowercase()
+        val hasLinksBonus = if (item.downloadGroups.isNotEmpty() || item.watchOnlineUrl != null) 1 else 0
+        when {
+          title == q -> 10 + hasLinksBonus
+          title.startsWith(q) -> 6 + hasLinksBonus
+          title.contains(q) -> 4 + hasLinksBonus
+          else -> 1 + hasLinksBonus
+        }
+      }
+  }
+
+  suspend fun search(query: String, page: Int = 1, sourceScope: MediaSource? = null): List<MediaItem> {
     if (query.isBlank()) return emptyList()
     tasteStore.addSearchQuery(query)
-    val results = sanitize(api.fetchPosts(page = page, perPage = 24, searchQuery = query))
+    val targets = sourceScope?.let { listOf(it) } ?: MediaSource.entries
+    val results =
+      coroutineScope {
+        targets
+          .map { src ->
+            async {
+              runCatching {
+                sanitize(api.fetchPosts(source = src, page = page, perPage = 20, searchQuery = query))
+              }.getOrDefault(emptyList())
+            }
+          }
+          .awaitAll()
+          .flatten()
+      }
     indexItems(results)
-    return results
+    return rankSearchResults(results, query)
   }
 
   fun observeItem(id: Long): Flow<MediaItem?> =
@@ -306,10 +495,32 @@ class VegaRepository(
 
   suspend fun loadItemById(id: Long): MediaItem? {
     getItemSync(id)?.let { return it }
-    val fetched = api.fetchPostById(id) ?: return null
+    val guessedSource =
+      when {
+        id >= 2_000_000_000L -> MediaSource.GOKUHD
+        id >= 1_000_000_000L -> MediaSource.ROGMOVIES
+        else -> MediaSource.VEGAMOVIES
+      }
+    val rawId =
+      when (guessedSource) {
+        MediaSource.ROGMOVIES -> id - 1_000_000_000L
+        else -> id
+      }
+    val fetched = api.fetchPostById(rawId, source = guessedSource) ?: return null
     val clean = sanitize(listOf(fetched)).firstOrNull() ?: return null
     indexItems(listOf(clean))
     return clean
+  }
+
+  /**
+   * Fetches full download groups, watch links, synopsis, and screenshots when opening shallow
+   * HTML/sitemap cards (used for GokuHD anime entries).
+   */
+  suspend fun enrichItemDetailsIfNeeded(item: MediaItem): MediaItem {
+    if (item.downloadGroups.isNotEmpty() || item.watchOnlineUrl != null) return item
+    val enriched = runCatching { api.enrichPostDetails(item) }.getOrNull() ?: return item
+    indexItems(listOf(enriched))
+    return enriched
   }
 
   fun prefetchMirrorsForItem(item: MediaItem) {
@@ -377,7 +588,7 @@ class VegaRepository(
     val fetched =
       coroutineScope {
         cats
-          .map { catId -> async { fetchSafe(perPage = 12, categoryId = catId) } }
+          .map { catId -> async { fetchSafe(source = MediaSource.VEGAMOVIES, perPage = 12, categoryId = catId) } }
           .awaitAll()
           .flatten()
       }
@@ -410,7 +621,15 @@ class VegaRepository(
   private fun indexItems(items: List<MediaItem>) {
     if (items.isEmpty()) return
     val next = _itemIndex.value.toMutableMap()
-    items.forEach { next[it.id] = it }
+    items.forEach { item ->
+      val existing = next[item.id]
+      next[item.id] =
+        if (existing != null && existing.downloadGroups.isNotEmpty() && item.downloadGroups.isEmpty()) {
+          existing
+        } else {
+          item
+        }
+    }
     _itemIndex.value = next
   }
 }

@@ -182,9 +182,17 @@ fun MainNavigation() {
                       HomeScreen(
                         repository = repository,
                         onMovieClick = { item -> backStack.add(DetailRoute(item.id)) },
-                        onSearchClick = { backStack.add(SearchRoute) },
+                        onSearchClick = { backStack.add(SearchRoute(initialScope = null)) },
                         onOpenSection = { sec ->
-                          backStack.add(SectionRoute(sec.title, sec.categoryId, sec.searchQuery))
+                          backStack.add(
+                            SectionRoute(
+                              title = sec.title,
+                              categoryId = sec.categoryId,
+                              searchQuery = sec.searchQuery,
+                              source = sec.source,
+                              pathSuffix = sec.pathSuffix,
+                            )
+                          )
                         },
                         onOpenNewReleasesTab = { selectedTab = 1 },
                         onOpenForYouTab = { selectedTab = 2 },
@@ -212,9 +220,10 @@ fun MainNavigation() {
           }
         }
 
-        entry<SearchRoute> {
+        entry<SearchRoute> { key ->
           SearchScreen(
             repository = repository,
+            initialScope = key.initialScope,
             onBack = { backStack.removeLastOrNull() },
             onMovieClick = { item -> backStack.add(DetailRoute(item.id)) },
           )
@@ -225,8 +234,11 @@ fun MainNavigation() {
             title = key.title,
             categoryId = key.categoryId,
             searchQuery = key.searchQuery,
+            source = key.source,
+            pathSuffix = key.pathSuffix,
             repository = repository,
             onBack = { backStack.removeLastOrNull() },
+            onSearchClick = { src -> backStack.add(SearchRoute(initialScope = src)) },
             onMovieClick = { item -> backStack.add(DetailRoute(item.id)) },
           )
         }

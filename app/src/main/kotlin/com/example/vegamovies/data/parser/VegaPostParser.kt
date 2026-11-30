@@ -1,8 +1,10 @@
 package com.example.vegamovies.data.parser
 
+import com.example.vegamovies.data.config.SiteConfig
 import com.example.vegamovies.data.model.DownloadGroup
 import com.example.vegamovies.data.model.DownloadLink
 import com.example.vegamovies.data.model.MediaItem
+import com.example.vegamovies.data.model.MediaSource
 import com.example.vegamovies.data.model.MediaType
 import com.example.vegamovies.data.model.ResolvedMirror
 import com.example.vegamovies.data.model.VegaCategories
@@ -66,16 +68,23 @@ object VegaPostParser {
       "biography" to "Biography",
       "comedy" to "Comedy",
       "crime" to "Crime",
+      "dark-fantasy" to "Dark Fantasy",
       "documentary" to "Documentary",
       "drama" to "Drama",
       "family" to "Family",
       "fantasy" to "Fantasy",
+      "historical" to "Historical",
       "history" to "History",
       "horror" to "Horror",
+      "isekai" to "Isekai",
+      "magic" to "Magic",
       "mystery" to "Mystery",
+      "psychological" to "Psychological",
       "romance" to "Romance",
       "sci-fi" to "Sci-Fi",
+      "slice-of-life" to "Slice of Life",
       "sport" to "Sport",
+      "sports" to "Sports",
       "thriller" to "Thriller",
       "war" to "War",
     )
@@ -88,6 +97,7 @@ object VegaPostParser {
       "korean-series" to "K-Drama",
       "disney" to "Disney+",
       "anime-series" to "Anime",
+      "bollywood" to "Bollywood",
     )
 
   private val QUALITY_REGEX = Regex("""(2160p|4K|1080p|720p|480p|60FPS)""", RegexOption.IGNORE_CASE)
@@ -95,17 +105,41 @@ object VegaPostParser {
   private val SEASON_REGEX =
     Regex("""(\(Season\s+[^)]+\)|\{S\d+E[^}]+\}|\[S\d+\s*E\d+[^\]]*\]|Season\s+\d+(?:\s*[–-]\s*\d+)?)""", RegexOption.IGNORE_CASE)
   private val IMDB_RATING_REGEX = Regex("""IMDb\s*Rating\s*[:-]*\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*10""", RegexOption.IGNORE_CASE)
-  private val IMDB_URL_REGEX = Regex("""href="(https?://(?:www\.)?imdb\.com/title/[^"]+)"""", RegexOption.IGNORE_CASE)
+  private val IMDB_URL_REGEX = Regex("""href=["'](https?://(?:www\.)?imdb\.com/title/[^"']+)["']""", RegexOption.IGNORE_CASE)
   private val SIZE_REGEX = Regex("""\[([0-9.]+\s*(?:MB|GB)(?:/E)?)\]""", RegexOption.IGNORE_CASE)
-  private val IMG_REGEX = Regex("""<img[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+  private val IMG_REGEX = Regex("""<img[^>]+(?:src|data-src)=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
   private val ANCHOR_REGEX = Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
   private val BLOCK_TAG_REGEX = Regex("""<(h[1-6]|p|hr)[^>]*>(.*?)</\1>|<hr\s*/?>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
   private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
   private val SYNOPSIS_REGEX =
-    Regex("""(?:Movie|Series)-?SYNOPSIS/PLOT\s*:\s*</[^>]+>.*?<p[^>]*>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    Regex("""(?:Movie|Series|Anime)-?SYNOPSIS/PLOT\s*:\s*</[^>]+>.*?<p[^>]*>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
   private val LANGUAGE_LINE_REGEX = Regex("""Language\s*:\s*</[^>]+>\s*(?:<[^>]+>)*([^<\n]+)""", RegexOption.IGNORE_CASE)
 
-  fun toMediaItem(dto: WpPostDto, isNew: Boolean = false): MediaItem {
+  // GokuHD GeneratePress HTML archive card & XML sitemap regexes
+  private val GOKU_ARTICLE_REGEX =
+    Regex(
+      """<article\s+id=["']post-(\d+)["'][^>]*class=["']([^"']+)["'][^>]*>([\s\S]*?)</article>""",
+      RegexOption.IGNORE_CASE,
+    )
+  private val GOKU_HEADLINE_REGEX =
+    Regex(
+      """<h2[^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>.*?<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)</a>""",
+      setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+  private val GOKU_IMDB_BADGE_REGEX = Regex("""class=["']imdb-score["'][^>]*>\s*([0-9]+(?:\.[0-9]+)?)\s*<""", RegexOption.IGNORE_CASE)
+  private val GOKU_SINGLE_ARTICLE_REGEX =
+    Regex("""<article[^>]*class=["'][^"']*single-entry-body[^"']*["'][^>]*>([\s\S]*?)</article>""", RegexOption.IGNORE_CASE)
+  private val SITEMAP_URL_BLOCK_REGEX = Regex("""<url>([\s\S]*?)</url>""", RegexOption.IGNORE_CASE)
+  private val SITEMAP_LOC_REGEX = Regex("""<loc>\s*([^<\s]+)\s*</loc>""", RegexOption.IGNORE_CASE)
+  private val SITEMAP_LASTMOD_REGEX = Regex("""<lastmod>\s*([^<\s]+)\s*</lastmod>""", RegexOption.IGNORE_CASE)
+  private val SITEMAP_IMAGE_LOC_REGEX = Regex("""<image:loc>\s*([^<\s]+)\s*</image:loc>""", RegexOption.IGNORE_CASE)
+  private val SITEMAP_INDEX_LOC_REGEX = Regex("""<sitemap>[\s\S]*?<loc>\s*([^<\s]+)\s*</loc>[\s\S]*?</sitemap>""", RegexOption.IGNORE_CASE)
+
+  fun toMediaItem(
+    dto: WpPostDto,
+    isNew: Boolean = false,
+    source: MediaSource = MediaSource.VEGAMOVIES,
+  ): MediaItem {
     val rawTitle = decodeHtml(dto.title.rendered).trim()
     val html = dto.content.rendered
     val cleanTitle = extractCleanTitle(rawTitle)
@@ -114,26 +148,25 @@ object VegaPostParser {
 
     val slugs = dto.classList.map { it.removePrefix("category-").lowercase() }
     val genres = extractGenres(slugs, html)
-    val platforms = extractPlatforms(slugs, rawTitle, dto.categories)
+    val platforms =
+      extractPlatforms(slugs, rawTitle, dto.categories).let { base ->
+        if (source == MediaSource.ROGMOVIES && "Bollywood" !in base) (base + "Bollywood")
+        else if (source == MediaSource.GOKUHD && "Anime" !in base) (base + "Anime")
+        else base
+      }
     val qualities = extractQualities(slugs, rawTitle)
-    val languages = extractLanguages(rawTitle, html, slugs)
-    val mediaType = inferMediaType(slugs, dto.categories, rawTitle, seasonInfo)
+    val languages =
+      extractLanguages(rawTitle, html, slugs).let { found ->
+        if (source == MediaSource.ROGMOVIES && found.isEmpty()) listOf("Hindi") else found
+      }
+    val mediaType =
+      if (source == MediaSource.GOKUHD) MediaType.ANIME
+      else inferMediaType(slugs, dto.categories, rawTitle, seasonInfo)
 
     val imdbRating = IMDB_RATING_REGEX.find(stripTags(html))?.groupValues?.getOrNull(1)?.toDoubleOrNull()
     val imdbUrl = IMDB_URL_REGEX.find(html)?.groupValues?.getOrNull(1)
 
-    val screenshots =
-      IMG_REGEX.findAll(html)
-        .map { normalizeImageUrl(it.groupValues[1], preferWidth = "w780") }
-        .filter { url ->
-          isValidImageUrl(url) &&
-            !url.contains("favicon", ignoreCase = true) &&
-            !url.contains("emoji", ignoreCase = true)
-        }
-        .distinct()
-        .take(6)
-        .toList()
-
+    val screenshots = extractScreenshots(html)
     val embeddedMedia = dto.embedded?.featuredMedia?.firstOrNull()
     val embeddedUrl =
       listOfNotNull(
@@ -162,7 +195,7 @@ object VegaPostParser {
     val sizeSummary = SIZE_REGEX.findAll(rawTitle).map { it.groupValues[1] }.distinct().joinToString(" • ").ifBlank { null }
 
     return MediaItem(
-      id = dto.id,
+      id = SiteConfig.compositeId(source, dto.id),
       title = cleanTitle,
       rawTitle = rawTitle,
       year = year,
@@ -180,6 +213,7 @@ object VegaPostParser {
       genres = genres,
       platforms = platforms,
       mediaType = mediaType,
+      source = source,
       seasonInfo = seasonInfo,
       sizeSummary = sizeSummary,
       screenshots = screenshots,
@@ -189,6 +223,211 @@ object VegaPostParser {
       isNewRelease = isNew,
     )
   }
+
+  /** Parses GokuHD HTML archive pages (`/`, `/page/N/`, `/series/`, `/movies/`, `/trending/`). */
+  fun parseGokuHtmlFeed(html: String, isNew: Boolean = false): List<MediaItem> {
+    val items = mutableListOf<MediaItem>()
+    for (match in GOKU_ARTICLE_REGEX.findAll(html)) {
+      val wpId = match.groupValues[1].toLongOrNull() ?: continue
+      val classAttr = match.groupValues[2]
+      val body = match.groupValues[3]
+
+      val headMatch = GOKU_HEADLINE_REGEX.find(body) ?: continue
+      val postUrl = headMatch.groupValues[1].trim()
+      val rawTitle = decodeHtml(stripTags(headMatch.groupValues[2])).trim()
+      if (rawTitle.isBlank() || postUrl.isBlank()) continue
+
+      val posterRaw =
+        IMG_REGEX.find(body)?.groupValues?.getOrNull(1)?.takeIf { isValidImageUrl(it) }
+          ?.let { normalizeImageUrl(it, preferWidth = "w500") }
+          ?: ""
+      val imdbRating = GOKU_IMDB_BADGE_REGEX.find(body)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+
+      val slugs =
+        classAttr
+          .split(' ')
+          .asSequence()
+          .filter { it.startsWith("category-") }
+          .map { it.removePrefix("category-").lowercase() }
+          .toList()
+
+      val cleanTitle = extractCleanTitle(rawTitle)
+      val seasonInfo = SEASON_REGEX.find(rawTitle)?.value?.trim('(', ')', '{', '}', '[', ']')?.trim()
+      val year = extractYear(rawTitle, "")
+      val genres = extractGenres(slugs, "")
+      val qualities = extractQualities(slugs, rawTitle)
+      val languages = extractLanguages(rawTitle, "", slugs).ifEmpty { listOf("Hindi", "Japanese") }
+      val mediaType =
+        if ("movies" in slugs || "hindi-dubbed-movies" in slugs || "anime-movies" in slugs) {
+          MediaType.MOVIE
+        } else {
+          MediaType.ANIME
+        }
+
+      items.add(
+        MediaItem(
+          id = SiteConfig.compositeId(MediaSource.GOKUHD, wpId),
+          title = cleanTitle,
+          rawTitle = rawTitle,
+          year = year,
+          posterUrl = posterRaw,
+          backdropUrl = posterRaw.ifBlank { null },
+          postUrl = postUrl,
+          publishedAt = "",
+          modifiedAt = "",
+          imdbRating = imdbRating,
+          languages = languages,
+          qualities = qualities,
+          genres = genres,
+          platforms = listOf("Anime"),
+          mediaType = mediaType,
+          source = MediaSource.GOKUHD,
+          seasonInfo = seasonInfo,
+          isNewRelease = isNew,
+        )
+      )
+    }
+    return items.distinctBy { it.postUrl.trimEnd('/').lowercase() }
+  }
+
+  /** Extracts child sitemap URLs from RankMath `sitemap_index.xml` (filtering post sitemaps). */
+  fun parseSitemapIndexUrls(xml: String): List<String> =
+    SITEMAP_INDEX_LOC_REGEX.findAll(xml)
+      .map { it.groupValues[1].trim() }
+      .filter { it.contains("post-sitemap", ignoreCase = true) }
+      .distinct()
+      .toList()
+
+  /** Parses GokuHD RankMath `post-sitemap*.xml` into instant searchable anime cards. */
+  fun parseGokuSitemapXml(xml: String): List<MediaItem> {
+    val gokuRoot = SiteConfig.GOKUHD_BASE_URL.trimEnd('/').lowercase()
+    val items = mutableListOf<MediaItem>()
+    for (block in SITEMAP_URL_BLOCK_REGEX.findAll(xml)) {
+      val inner = block.groupValues[1]
+      val loc = SITEMAP_LOC_REGEX.find(inner)?.groupValues?.getOrNull(1)?.trim() ?: continue
+      if (loc.trimEnd('/').lowercase() == gokuRoot) continue
+
+      val lastmod = SITEMAP_LASTMOD_REGEX.find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+      val imageRaw = SITEMAP_IMAGE_LOC_REGEX.find(inner)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+      val poster = if (isValidImageUrl(imageRaw)) normalizeImageUrl(imageRaw, preferWidth = "w500") else ""
+
+      val slug = loc.trimEnd('/').substringAfterLast('/').trim()
+      if (slug.isBlank()) continue
+      val humanRaw = slugToReadableTitle(slug)
+      val cleanTitle = extractCleanTitle(humanRaw).ifBlank { humanRaw }
+      val seasonInfo = SEASON_REGEX.find(humanRaw)?.value?.trim('(', ')', '{', '}', '[', ']')?.trim()
+      val qualities = extractQualities(emptyList(), humanRaw)
+      val languages = extractLanguages(humanRaw, "", emptyList()).ifEmpty { listOf("Hindi") }
+      val year = extractYear(humanRaw, "") ?: YEAR_REGEX.find(lastmod)?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+      items.add(
+        MediaItem(
+          id = SiteConfig.stableSitemapId(loc),
+          title = cleanTitle,
+          rawTitle = humanRaw,
+          year = year,
+          posterUrl = poster,
+          backdropUrl = poster.ifBlank { null },
+          postUrl = loc,
+          publishedAt = lastmod,
+          modifiedAt = lastmod,
+          languages = languages,
+          qualities = qualities,
+          platforms = listOf("Anime"),
+          mediaType = MediaType.ANIME,
+          source = MediaSource.GOKUHD,
+          seasonInfo = seasonInfo,
+        )
+      )
+    }
+    return items
+  }
+
+  /** Enriches a shallow GokuHD feed or sitemap item with full download/watch links, synopsis, and screenshots. */
+  fun enrichGokuPostHtml(item: MediaItem, html: String): MediaItem {
+    val articleBody = GOKU_SINGLE_ARTICLE_REGEX.find(html)?.groupValues?.getOrNull(1) ?: html
+    val (watchUrl, dlGroups) = extractLinks(articleBody)
+    val screenshots = extractScreenshots(articleBody)
+    val imdbRating = item.imdbRating ?: IMDB_RATING_REGEX.find(stripTags(articleBody))?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+    val imdbUrl = item.imdbUrl ?: IMDB_URL_REGEX.find(articleBody)?.groupValues?.getOrNull(1)
+    val extractedLanguages = extractLanguages(item.rawTitle, articleBody, emptyList())
+    val extractedGenres = if (item.genres.isNotEmpty()) item.genres else extractGenres(emptyList(), articleBody)
+
+    val synopsis =
+      item.synopsis.ifBlank {
+        extractGokuSynopsis(articleBody)
+      }
+
+    val bestPoster =
+      item.posterUrl.ifBlank {
+        IMG_REGEX.find(html)?.groupValues?.getOrNull(1)?.takeIf { isValidImageUrl(it) }?.let { normalizeImageUrl(it) } ?: ""
+      }
+
+    return item.copy(
+      posterUrl = bestPoster,
+      backdropUrl = item.backdropUrl ?: bestPoster.ifBlank { null },
+      imdbRating = imdbRating,
+      imdbUrl = imdbUrl,
+      synopsis = synopsis,
+      languages = extractedLanguages.ifEmpty { item.languages },
+      genres = extractedGenres,
+      screenshots = screenshots.ifEmpty { item.screenshots },
+      watchOnlineUrl = watchUrl ?: item.watchOnlineUrl,
+      downloadGroups = dlGroups.ifEmpty { item.downloadGroups },
+    )
+  }
+
+  private fun extractGokuSynopsis(articleHtml: String): String {
+    extractSynopsis(articleHtml, "").takeIf { it.isNotBlank() }?.let { return it }
+    val pRegex = Regex("""<p[^>]*>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    for (m in pRegex.findAll(articleHtml)) {
+      val clean = stripTags(m.groupValues[1]).trim()
+      if (
+        clean.length > 30 &&
+          !clean.startsWith("Download ", ignoreCase = true) &&
+          !clean.contains("Searching Keywords", ignoreCase = true) &&
+          !clean.contains("Anime Info", ignoreCase = true) &&
+          !clean.contains("DOWNLOAD", ignoreCase = false) &&
+          !clean.contains("New Episodes Will Be Added", ignoreCase = true)
+      ) {
+        return clean
+      }
+    }
+    return ""
+  }
+
+  private fun extractScreenshots(html: String): List<String> =
+    IMG_REGEX.findAll(html)
+      .map { normalizeImageUrl(it.groupValues[1], preferWidth = "w780") }
+      .filter { url ->
+        isValidImageUrl(url) &&
+          !url.contains("favicon", ignoreCase = true) &&
+          !url.contains("emoji", ignoreCase = true) &&
+          !url.contains("s.w.org", ignoreCase = true)
+      }
+      .distinct()
+      .take(6)
+      .toList()
+
+  private fun slugToReadableTitle(slug: String): String =
+    slug
+      .replace('-', ' ')
+      .replace(Regex("""\bseason\s+(\d+)\s+(\d+)\b""", RegexOption.IGNORE_CASE)) { m ->
+        "(Season ${m.groupValues[1]} - ${m.groupValues[2]})"
+      }
+      .replace(Regex("""\bseason\s+(\d+)\b""", RegexOption.IGNORE_CASE)) { m ->
+        "(Season ${m.groupValues[1]})"
+      }
+      .split(' ')
+      .filter { it.isNotBlank() }
+      .joinToString(" ") { word ->
+        when (word.lowercase()) {
+          "480p", "720p", "1080p", "2160p", "4k", "web", "dl", "hd" ->
+            if (word.equals("web", true) || word.equals("dl", true) || word.equals("hd", true)) word.uppercase() else word.lowercase()
+          else -> word.replaceFirstChar { it.uppercase() }
+        }
+      }
+      .replace("WEB DL", "WEB-DL")
 
   fun isValidImageUrl(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
@@ -223,6 +462,8 @@ object VegaPostParser {
         Regex("""\s*\(Season\s+""", RegexOption.IGNORE_CASE),
         Regex("""\s*\{S\d+E""", RegexOption.IGNORE_CASE),
         Regex("""\s*\[S\d+""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\((?:Hindi|English|Dual|Multi)[^)]*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s+(?:Hindi|English|Japanese|Korean|Dual\s+Audio)\s+(?:Dubbed|Subbed)\b""", RegexOption.IGNORE_CASE),
         Regex("""\s+(?:WEB-DL|BluRay|HDRip|HDTC|PreDVDRip|WEBRip|Dual Audio)\b""", RegexOption.IGNORE_CASE),
         Regex("""\s+(?:480p|720p|1080p|2160p|4K)\b""", RegexOption.IGNORE_CASE),
       )
@@ -238,15 +479,15 @@ object VegaPostParser {
 
   private fun extractYear(rawTitle: String, html: String): Int? {
     YEAR_REGEX.find(rawTitle)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
-    val releaseMatch = Regex("""Release Year:\s*</[^>]+>\s*(\d{4})""", RegexOption.IGNORE_CASE).find(html)
+    val releaseMatch = Regex("""Release Year:\s*(?:</[^>]+>\s*)*(\d{4})""", RegexOption.IGNORE_CASE).find(html)
     return releaseMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
   }
 
   private fun extractGenres(slugs: List<String>, html: String): List<String> {
     val fromSlugs = KNOWN_GENRES.filter { (slug, _) -> slug in slugs }.map { it.second }
-    if (fromSlugs.isNotEmpty()) return fromSlugs
+    if (fromSlugs.isNotEmpty()) return fromSlugs.distinct()
     val plain = stripTags(html)
-    return KNOWN_GENRES.filter { (_, label) -> plain.contains(label, ignoreCase = true) }.map { it.second }.take(4)
+    return KNOWN_GENRES.filter { (_, label) -> plain.contains(label, ignoreCase = true) }.map { it.second }.distinct().take(4)
   }
 
   private fun extractPlatforms(slugs: List<String>, rawTitle: String, categoryIds: List<Int>): List<String> {
@@ -266,7 +507,7 @@ object VegaPostParser {
     val found = mutableSetOf<String>()
     QUALITY_REGEX.findAll(rawTitle).forEach { m ->
       val q = m.value.uppercase()
-      found.add(if (q == "2160P") "4K" else if (q == "4K") "4K" else m.value.lowercase().replace("fps", "FPS"))
+      found.add(if (q == "2160P" || q == "4K") "4K" else m.value.lowercase().replace("fps", "FPS"))
     }
     if ("2160p" in slugs) found.add("4K")
     if ("1080p" in slugs) found.add("1080p")
@@ -279,7 +520,7 @@ object VegaPostParser {
   private fun extractLanguages(rawTitle: String, html: String, slugs: List<String>): List<String> {
     val langs = mutableSetOf<String>()
     val searchSpace = "$rawTitle ${LANGUAGE_LINE_REGEX.find(html)?.groupValues?.getOrNull(1).orEmpty()}"
-    val known = listOf("Hindi", "English", "Japanese", "Korean", "Tamil", "Telugu", "Spanish", "Chinese")
+    val known = listOf("Hindi", "English", "Japanese", "Korean", "Tamil", "Telugu", "Spanish", "Chinese", "Kannada", "Malayalam")
     for (lang in known) {
       if (searchSpace.contains(lang, ignoreCase = true) || lang.lowercase() in slugs) {
         langs.add(lang)
@@ -328,6 +569,7 @@ object VegaPostParser {
     var watchOnlineUrl: String? = null
     val groups = mutableListOf<DownloadGroup>()
     var pendingHeading: String? = null
+    val siteHosts = SiteConfig.allBaseHosts()
 
     for (match in BLOCK_TAG_REGEX.findAll(html)) {
       val tag = match.groupValues[1].lowercase()
@@ -350,9 +592,12 @@ object VegaPostParser {
               url to label
             }
             .filter { (url, _) ->
+              val lower = url.lowercase()
               url.startsWith("http") &&
-                !url.contains("imdb.com", ignoreCase = true) &&
-                !url.contains("vegamovies.latino", ignoreCase = true)
+                !lower.contains("imdb.com") &&
+                !lower.contains("vglist.") &&
+                !lower.contains("telegram.dog") &&
+                siteHosts.none { lower.contains(it) }
             }
             .toList()
 
