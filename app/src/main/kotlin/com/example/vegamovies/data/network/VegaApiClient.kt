@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -276,6 +277,24 @@ class VegaApiClient(cacheDir: File? = null) {
     }
 
   fun getCachedMirrors(url: String): List<ResolvedMirror>? = mirrorCache[url]
+
+  suspend fun fetchGitHubJson(url: String): String =
+    withContext(Dispatchers.IO) {
+      val request =
+        Request.Builder()
+          .url(url)
+          .cacheControl(CacheControl.FORCE_NETWORK)
+          .header("Accept", "application/vnd.github+json")
+          .header("X-GitHub-Api-Version", "2022-11-28")
+          .build()
+
+      httpClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+          throw IOException("HTTP ${response.code} for $url")
+        }
+        response.body?.string() ?: ""
+      }
+    }
 
   private fun executeGet(url: String): String {
     val request =

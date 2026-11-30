@@ -35,7 +35,12 @@ class VegaMoviesApplication : Application(), ImageLoaderFactory {
     apiClient = VegaApiClient(cacheDir)
     val diskCache = CatalogDiskCache(filesDir)
     val tasteStore = UserTasteStore(filesDir)
-    repository = VegaRepository(apiClient, diskCache, tasteStore)
+    val installedVersion =
+      runCatching {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, 0).versionName
+      }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.2"
+    repository = VegaRepository(apiClient, diskCache, tasteStore, appVersionName = installedVersion)
     repository.initialize()
     downloadManager = VegaDownloadManager(this)
     runCatching { NewReleasesSyncWorker.schedule(this) }

@@ -196,6 +196,13 @@ fun MainNavigation() {
                         },
                         onOpenNewReleasesTab = { selectedTab = 1 },
                         onOpenForYouTab = { selectedTab = 2 },
+                        onDownloadUpdateApk = { url, title ->
+                          downloadManager.enqueueDownload(
+                            url = url,
+                            title = title,
+                            mimeType = "application/vnd.android.package-archive",
+                          )
+                        },
                       )
                     1 ->
                       NewReleasesScreen(

@@ -14,6 +14,8 @@ import com.example.vegamovies.data.taste.TasteRecommendationEngine
 import com.example.vegamovies.data.taste.TasteSummary
 import com.example.vegamovies.data.taste.UserTasteData
 import com.example.vegamovies.data.taste.UserTasteStore
+import com.example.vegamovies.data.update.AppUpdateChecker
+import com.example.vegamovies.data.update.AppUpdateInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,11 +71,18 @@ class VegaRepository(
   private val api: VegaApiClient,
   private val diskCache: CatalogDiskCache,
   val tasteStore: UserTasteStore,
+  val appVersionName: String = "1.2",
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private val _catalog = MutableStateFlow(CatalogUiState())
   val catalog: StateFlow<CatalogUiState> = _catalog.asStateFlow()
+
+  private val _appUpdateInfo = MutableStateFlow<AppUpdateInfo?>(null)
+  val appUpdateInfo: StateFlow<AppUpdateInfo?> = _appUpdateInfo.asStateFlow()
+
+  private val _isCheckingUpdate = MutableStateFlow(false)
+  val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
   private val _itemIndex = MutableStateFlow<Map<Long, MediaItem>>(emptyMap())
 
@@ -143,6 +152,7 @@ class VegaRepository(
       }
 
       refreshAll(silent = cached != null)
+      scope.launch { checkForAppUpdate() }
 
       while (isActive) {
         delay(150_000L)
@@ -337,6 +347,19 @@ class VegaRepository(
 
   fun dismissNewReleaseBanner() {
     _catalog.value = _catalog.value.copy(newlyDetectedCount = 0)
+  }
+
+  suspend fun checkForAppUpdate(): AppUpdateInfo? {
+    _isCheckingUpdate.value = true
+    return try {
+      val info = AppUpdateChecker.checkLatestRelease(api, appVersionName)
+      if (info != null) {
+        _appUpdateInfo.value = info
+      }
+      info
+    } finally {
+      _isCheckingUpdate.value = false
+    }
   }
 
   suspend fun fetchPage(

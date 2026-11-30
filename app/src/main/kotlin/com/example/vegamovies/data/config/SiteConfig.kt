@@ -22,6 +22,16 @@ object SiteConfig {
   // DNS-over-HTTPS resolver used when carrier/ISP DNS blocks streaming domains
   const val DOH_RESOLVER_URL = "https://1.1.1.1/dns-query"
 
+  // GitHub repository for in-app release update checks
+  const val GITHUB_REPO_OWNER = "Adil-Arbaz-Khan"
+  const val GITHUB_REPO_NAME = "Vegamovies-android-app"
+  const val GITHUB_LATEST_RELEASE_API =
+    "https://api.github.com/repos/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases/latest"
+  const val GITHUB_RELEASES_LIST_API =
+    "https://api.github.com/repos/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases?per_page=3"
+  const val GITHUB_RELEASES_PAGE =
+    "https://github.com/$GITHUB_REPO_OWNER/$GITHUB_REPO_NAME/releases"
+
   // Rogmovies WordPress category IDs
   const val ROGMOVIES_CAT_BOLLYWOOD = 27532
   const val ROGMOVIES_CAT_HINDI_DUBBED = 3834
